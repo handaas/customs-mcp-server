@@ -2,9 +2,11 @@
 import json
 import os
 from hashlib import md5
+from typing import Annotated, Any
 import requests
 from mcp.server.fastmcp import FastMCP
 from dotenv import load_dotenv
+from pydantic import Field
 import sys
 
 load_dotenv()
@@ -67,6 +69,14 @@ def call_api(product_id: str, params: dict) -> dict:
             return f"接口调用失败，状态码：{response.status_code}"
     except Exception as e:
         return "查询失败"
+
+
+def _pagination_error(page_index: Any, page_size: Any, maximum: int = 50) -> dict | None:
+    if isinstance(page_index, bool) or not isinstance(page_index, int) or page_index < 1:
+        return {"error": "pageIndex 必须为大于等于 1 的整数", "parameter": "pageIndex"}
+    if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= maximum:
+        return {"error": f"pageSize 必须为 1 到 {maximum} 之间的整数", "parameter": "pageSize"}
+    return None
     
 @mcp.tool()
 def customs_bigdata_export_trends(matchKeyword: str, keywordType: str = None) -> dict:
@@ -168,15 +178,19 @@ def customs_bigdata_export_recruitment_profile(matchKeyword: str, keywordType: s
 
 
 @mcp.tool()
-def customs_bigdata_export_order_regions(matchKeyword: str, pageIndex: int = 1, pageSize: int = 10,
-                         keywordType: str = None) -> dict:
+def customs_bigdata_export_order_regions(
+    matchKeyword: str,
+    pageIndex: Annotated[int, Field(ge=1)] = 1,
+    pageSize: Annotated[int, Field(ge=1, le=50)] = 10,
+    keywordType: str = None,
+) -> dict:
     """
     该接口的功能是根据提供的企业标识信息（如企业名称、注册号等）查询该企业外贸订单的地理分布情况，输出包括订单地区列表、订单金额、订单数量、涉及的国家或地区、净重，以及分布地区的总数。此接口可用于企业管理系统中，帮助企业分析其国际市场的分布状况，评估各地区的订单贡献度，从而制定更加有效的市场拓展策略。
 
 
     请求参数:
     - pageIndex: 页码 类型：int - 默认从1开始
-    - pageSize: 分页大小 类型：int - 一页最多获取50条
+    - pageSize: 分页大小 类型：int - 一页最多获取50条，范围 1-50
     - keywordType: 主体类型 类型：select - 主体类型枚举（name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码)
     - matchKeyword: 匹配关键词 类型：string - 企业名称/注册号/统一社会信用代码/企业id，如果没有企业全称则先调取fuzzy_search接口获取企业全称。
 
@@ -188,6 +202,9 @@ def customs_bigdata_export_order_regions(matchKeyword: str, pageIndex: int = 1, 
         - weight: 净重 类型：float - 千克
     - total: 分布地区总数 类型：int
     """
+    if error := _pagination_error(pageIndex, pageSize, 50):
+        return error
+
     # 构建请求参数
     params = {
         'pageIndex': pageIndex,
@@ -235,14 +252,18 @@ def customs_bigdata_overseas_certifications(matchKeyword: str, keywordType: str 
 
 
 @mcp.tool()
-def customs_bigdata_fuzzy_search(matchKeyword: str, pageIndex: int = 1, pageSize: int = 50) -> dict:
+def customs_bigdata_fuzzy_search(
+    matchKeyword: str,
+    pageIndex: Annotated[int, Field(ge=1)] = 1,
+    pageSize: Annotated[int, Field(ge=1, le=50)] = 50,
+) -> dict:
     """
     该接口的功能是根据提供的企业名称、人名、品牌、产品、岗位等关键词模糊查询相关企业列表。返回匹配的企业列表及其详细信息，用于查找和识别特定的企业信息。
 
     请求参数:
     - matchKeyword: 匹配关键词 类型：string - 查询各类信息包含匹配关键词的企业
     - pageIndex: 分页开始位置 类型：int - 默认从1开始
-    - pageSize: 分页结束位置 类型：int - 一页最多获取50条数据, 不能超过50, 超过50的统一用50代替
+    - pageSize: 分页结束位置 类型：int - 一页最多获取50条数据，范围 1-50
 
     返回参数:
     - total: 总数 类型：int
@@ -278,6 +299,9 @@ def customs_bigdata_fuzzy_search(matchKeyword: str, pageIndex: int = 1, pageSize
             - catchReason.prmtKeys: 推广关键词 类型：list of string
             - catchReason.socialCreditCode: 统一社会信用代码 类型：list of string
     """
+    if error := _pagination_error(pageIndex, pageSize, 50):
+        return error
+
     # 构建请求参数
     params = {
         'matchKeyword': matchKeyword,
