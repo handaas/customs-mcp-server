@@ -10,6 +10,8 @@
 - 🌍 订单地理分布
 - 👥 外贸招聘分析
 - 📋 海外认证查询
+- 📥 企业外贸进口趋势分析
+- 🌍 海外采购商名单搜索
 
 ## 环境要求
 
@@ -215,6 +217,39 @@ python server/mcp_server.py streamable-http
 - `certDomain`: 认证领域
 - `certProductName`: 产品名称
 
+### 7. customs_bigdata_import_trends
+**功能**: 企业外贸进口趋势分析
+
+查询企业的年度或阶段外贸进口趋势数据。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id
+- `keywordType` (可选): 主体类型 - name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码
+
+**返回值**:
+- 企业外贸进口趋势统计数据
+
+### 8. customs_bigdata_overseas_buyer_search
+**功能**: 海外采购商名单搜索
+
+按国家、商品名称或 HS 编码检索海外采购商名单。
+
+**参数**:
+- `buyerCountries` (可选): 采购商所在国家或地区
+- `productName` (可选): 商品名称关键词
+- `hsCodes` (可选): HS 编码
+- `tradeRank` (可选): 贸易等级筛选
+- `hasPhone` (可选): 是否包含联系电话
+- `hasEmail` (可选): 是否包含邮箱
+- `buyerNames` (可选): 采购商名称关键词
+- `tradeDate` (可选): 贸易日期筛选
+- `pageIndex` (可选): 页码 - 从1开始，默认1
+- `pageSize` (可选): 分页大小 - 一页最多获取50条数据，默认10
+
+**返回值**:
+- `total`: 总数
+- `resultList`: 海外采购商名单列表
+
 ## 使用场景
 
 1. **企业国际贸易分析**: 了解企业的出口能力和市场份额变化趋势
@@ -259,3 +294,9 @@ python server/mcp_server.py streamable-http
 15. 华为获得了哪些海外认证？认证领域主要是什么？
 16. 比亚迪有多少个海外产品认证？证书类别有哪些？
 17. 小米的产品都通过了哪些国际认证？
+
+### customs_bigdata_import_trends (企业外贸进口趋势分析)
+1. 查询某制造企业近年的外贸进口趋势
+
+### customs_bigdata_overseas_buyer_search (海外采购商名单搜索)
+1. 搜索美国和德国地区采购锂电池相关商品的海外采购商名单
