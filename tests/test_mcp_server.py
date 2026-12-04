@@ -21,6 +21,7 @@ class PaginationTests(TestCase):
     TOOLS: tuple[tuple[str, dict[str, Any], str, int], ...] = (
         ("customs_bigdata_export_order_regions", {"matchKeyword": "测试企业"}, "66aa4eac4bb1f40b86c46ea0", 50),
         ("customs_bigdata_fuzzy_search", {"matchKeyword": "测试企业"}, "675cea1f0e009a9ea37edaa1", 50),
+        ("customs_bigdata_overseas_buyer_search", {"productName": "逆变器"}, "66d5b7e0537c3f61d646c4be", 50),
     )
 
     def test_pagination_bounds_and_validation(self) -> None:

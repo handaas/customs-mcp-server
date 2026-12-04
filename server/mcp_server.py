@@ -61,13 +61,20 @@ def call_api(product_id: str, params: dict) -> dict:
     # 调用API
     url = f'https://console.handaas.com/api/v1/integrator/call_api/{INTEGRATOR_ID}'
     try:
-        response = requests.post(url, data=call_params)
+        response = requests.post(url, data=call_params, timeout=30)
         if response.status_code == 200:
-            response_json = response.json()
+            try:
+                response_json = response.json()
+            except ValueError:
+                return "查询失败：上游返回非 JSON 响应"
+            if not isinstance(response_json, dict):
+                return "查询失败：上游返回非对象响应"
             return response_json.get("data", None) or response_json.get("msgCN", None) or response_json
         else:
             return f"接口调用失败，状态码：{response.status_code}"
-    except Exception as e:
+    except requests.Timeout:
+        return "查询失败：上游请求超时"
+    except Exception:
         return "查询失败"
 
 
@@ -314,6 +321,52 @@ def customs_bigdata_fuzzy_search(
 
     # 调用API
     return call_api('675cea1f0e009a9ea37edaa1', params)
+
+
+@mcp.tool()
+def customs_bigdata_import_trends(matchKeyword: str, keywordType: str = None) -> dict:
+    """
+    查询企业外贸进口趋势（product_id=6ad04825d15738f4b10f929f）。
+
+    请求参数:
+    - matchKeyword: 企业名称/ID/注册号/统一社会信用代码
+    - keywordType: 主体类型枚举
+    """
+    params = {"matchKeyword": matchKeyword, "keywordType": keywordType}
+    return call_api("6ad04825d15738f4b10f929f", {k: v for k, v in params.items() if v is not None})
+
+
+@mcp.tool()
+def customs_bigdata_overseas_buyer_search(
+    buyerCountries: str = None,
+    productName: str = None,
+    hsCodes: str = None,
+    tradeRank: str = None,
+    hasPhone: str = None,
+    hasEmail: str = None,
+    buyerNames: str = None,
+    tradeDate: str = None,
+    pageIndex: Annotated[int, Field(ge=1)] = 1,
+    pageSize: Annotated[int, Field(ge=1, le=50)] = 10,
+) -> dict:
+    """
+    按国家、商品名称或 HS 编码检索海外采购商名单（product_id=66d5b7e0537c3f61d646c4be）。
+    """
+    if error := _pagination_error(pageIndex, pageSize, 50):
+        return error
+    params = {
+        "buyerCountries": buyerCountries,
+        "productName": productName,
+        "hsCodes": hsCodes,
+        "tradeRank": tradeRank,
+        "hasPhone": hasPhone,
+        "hasEmail": hasEmail,
+        "buyerNames": buyerNames,
+        "tradeDate": tradeDate,
+        "pageIndex": pageIndex,
+        "pageSize": pageSize,
+    }
+    return call_api("66d5b7e0537c3f61d646c4be", {k: v for k, v in params.items() if v is not None})
 
 
 if __name__ == "__main__":
