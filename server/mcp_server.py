@@ -8,6 +8,9 @@ from mcp.server.fastmcp import FastMCP
 from dotenv import load_dotenv
 from pydantic import Field
 import sys
+import threading
+import time
+from requests.adapters import HTTPAdapter
 
 load_dotenv()
 
@@ -16,6 +19,98 @@ mcp = FastMCP("海关贸易分析", instructions="海关贸易分析", dependenc
 INTEGRATOR_ID = os.environ.get("INTEGRATOR_ID")
 SECRET_ID = os.environ.get("SECRET_ID")
 SECRET_KEY = os.environ.get("SECRET_KEY")
+
+DEFAULT_PRODUCT_QPS = 5.0
+
+
+def _resolve_product_qps(default: float = DEFAULT_PRODUCT_QPS) -> float:
+    raw = os.environ.get("HANDAAS_PRODUCT_QPS")
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        val = float(str(raw).strip())
+    except ValueError:
+        return default
+    if val != val or val == float("inf") or val == float("-inf"):
+        return default
+    return val
+
+
+_RATE_LIMIT_SLEEP = time.sleep
+
+
+class _ProductRateLimiter:
+    """相同 product_id 的单机频率限制器（默认 5 QPS，不同商品互不阻塞）。"""
+
+    def __init__(self, qps=None, sleep_fn=None):
+        self._fixed_qps = qps
+        self._sleep = sleep_fn or _RATE_LIMIT_SLEEP
+        self._lock = threading.Lock()
+        self._next_allowed = {}
+
+    def _qps(self) -> float:
+        return _resolve_product_qps() if self._fixed_qps is None else self._fixed_qps
+
+    def acquire(self, product_id: str) -> float:
+        qps = self._qps()
+        if qps <= 0 or not product_id:
+            return 0.0
+        interval = 1.0 / qps
+        with self._lock:
+            now = time.monotonic()
+            if len(self._next_allowed) > 1024:
+                self._next_allowed = {k: v for k, v in self._next_allowed.items() if v > now}
+            scheduled = self._next_allowed.get(product_id, now)
+            if scheduled < now:
+                scheduled = now
+            self._next_allowed[product_id] = scheduled + interval
+            wait = scheduled - now
+        if wait > 0:
+            self._sleep(wait)
+        return wait
+
+    def reset(self, product_id=None) -> None:
+        with self._lock:
+            if product_id is None:
+                self._next_allowed.clear()
+            else:
+                self._next_allowed.pop(product_id, None)
+
+
+_PRODUCT_RATE_LIMITER = _ProductRateLimiter()
+
+
+_HTTP_SESSION_LOCK = threading.Lock()
+_HTTP_SESSION = None
+
+
+def _get_http_session():
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None:
+        with _HTTP_SESSION_LOCK:
+            if _HTTP_SESSION is None:
+                sess = requests.Session()
+                adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+                sess.mount("https://", adapter)
+                sess.mount("http://", adapter)
+                _HTTP_SESSION = sess
+    return _HTTP_SESSION
+
+
+def _is_unpatched_requests_post() -> bool:
+    fn = getattr(requests, "post", None)
+    return (
+        callable(fn)
+        and getattr(fn, "__module__", "") == "requests.api"
+        and getattr(fn, "__name__", "") == "post"
+    )
+
+
+def _post_gateway(url, **kwargs):
+    if not _is_unpatched_requests_post():
+        return requests.post(url, **kwargs)
+    return _get_http_session().post(url, **kwargs)
+
 
 def call_api(product_id: str, params: dict) -> dict:
     """
@@ -61,7 +156,8 @@ def call_api(product_id: str, params: dict) -> dict:
     # 调用API
     url = f'https://console.handaas.com/api/v1/integrator/call_api/{INTEGRATOR_ID}'
     try:
-        response = requests.post(url, data=call_params, timeout=30)
+        _PRODUCT_RATE_LIMITER.acquire(product_id)
+        response = _post_gateway(url, data=call_params, timeout=30)
         if response.status_code == 200:
             try:
                 response_json = response.json()
@@ -368,6 +464,107 @@ def customs_bigdata_overseas_buyer_search(
     }
     return call_api("66d5b7e0537c3f61d646c4be", {k: v for k, v in params.items() if v is not None})
 
+
+
+
+# =============================================================================
+# 领域深度分析内化增强工具（原实验期跨源验证高价值工具合并入本服务，实现单 MCP 闭环）
+# =============================================================================
+
+@mcp.tool()
+def customs_bigdata_enterprise_invest_info(keyword: str) -> dict:
+    """
+    该接口通过输入企业全称查询企业的对外投资信息。如果没有全称则需要先调用关键词模糊查询企业接口进行补全后，再调用该接口。该信息通过工商信息及旷湖全部数据分析得出。
+
+    参数:
+      - keyword: 企业全称 类型：string
+
+    返回值:
+      - resultList: 对外投资结果列表 类型：list of dict:
+        - addressValue: 被投资公司所属地区 类型：list of dict:
+        - business: 被投资公司经营范围 类型：string
+        - foundTime: 被投资公司成立日期 类型：string
+        - isListed: 被投资公司上市状态 类型：int
+        - legalRepresentative: 被投资公司法定代表人 类型：string
+        - name: 对外投资企业名 类型：string
+        - operStatus: 对外投资企业经营状态 类型：string
+        - ratio: 占股比例 类型：float
+        - regCapital: 被投资公司注册资本 类型：list of dict:
+        - scCode: 对外投资企业统一信用编码 类型：string
+        - subscriptionAmount: 投资金额信息 类型：list of dict:
+    """
+    try:
+        # 调用模糊搜索接口
+        invest_info = call_api("669e5ee54efb02e6f96c7c9c", {"matchKeyword": keyword})
+        return invest_info
+    except Exception as e:
+        return "查询失败"
+
+
+@mcp.tool()
+def customs_bigdata_business_anomalies(matchKeyword: str, keywordType: str = None) -> dict:
+    """
+    该接口的功能是查询企业的经营异常信息，包括异常数量及详细列表信息，如决定机关、日期及原因等。该接口可能用于企业信用评估、风险管理、尽职调查等场景，以帮助合作伙伴、投资者或监管机构了解企业的经营状况和信用风险，确保业务合作的安全性和合规性。
+
+
+    请求参数:
+    - matchKeyword:  类型：string - 企业名称/注册号/统一社会信用代码/企业id，如果没有企业全称则先调取fuzzy_search接口获取企业全称。
+    - keywordType:  类型：select - 主体类型枚举（name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码)
+
+    返回参数:
+    - anomalyCount: 经营异常数量 类型：int
+    - anomalyList: 经营异常列表 类型：list of dict
+        - removeAuthority: 移出决定机关 类型：string
+        - createDate: 列入日期 类型：string
+        - removeDate: 移出日期 类型：string
+        - createReason: 列入经营异常名录原因 类型：string
+        - removeReason: 移出经营异常名录原因 类型：string
+        - createAuthority: 列入决定机关 类型：string
+    """
+    # 构建请求参数
+    params = {
+        'matchKeyword': matchKeyword,
+        'keywordType': keywordType,
+    }
+
+    # 过滤None值
+    params = {k: v for k, v in params.items() if v is not None}
+
+    # 调用API
+    return call_api('66a248f381d41651f2689d95', params)
+
+
+@mcp.tool()
+def customs_bigdata_penalties(matchKeyword: str, keywordType: str = None) -> dict:
+    """
+    该接口的功能是查询某一企业行政处罚记录，包括处罚的详细信息，如处罚原因、结果、决定机关等。它可以用于企业合规审查、信用评估、合作前调查等场景。例如，企业在招标或融资前对自身或合作方进行法律合规性检查，防范合作风险；金融机构在贷款审核中审查企业信用风险，确保交易安全；政府监管部门进行定期监督检查，促进市场健康发展。通过该接口获取的详细处罚信息，可以帮助判断企业在市场中的信誉和法律合规情况，辅助决策过程。
+
+
+    请求参数:
+    - matchKeyword: 匹配关键词 类型：string - 企业名称/注册号/统一社会信用代码/企业id，如果没有企业全称则先调取fuzzy_search接口获取企业全称。
+    - keywordType: 主体类型 类型：select - 主体类型枚举（name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码）
+
+    返回参数:
+    - punishmentCount: 行政处罚数量 类型：int
+    - punishmentList: 行政处罚列表 类型：list of dict
+        - punishContent: 行政处罚内容 类型：string
+        - punishAuthority: 决定机关 类型：string
+        - punishDecisionDate: 决定日期 类型：string
+        - punishId: 决定书文号 类型：string
+        - punishType: 违法行为类型 类型：string
+        - punishDate: 公示日期 类型：string
+    """
+    # 构建请求参数
+    params = {
+        'matchKeyword': matchKeyword,
+        'keywordType': keywordType
+    }
+
+    # 过滤None值
+    params = {k: v for k, v in params.items() if v is not None}
+
+    # 调用API
+    return call_api('66a24a59515324c521d6610d', params)
 
 if __name__ == "__main__":
     print("正在启动MCP服务...")
