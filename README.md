@@ -12,6 +12,9 @@
 - 📋 海外认证查询
 - 📥 企业外贸进口趋势分析
 - 🌍 海外采购商名单搜索
+- 🌐 企业对外投资与子公司穿透查询
+- ⚠️ 企业经营异常名录核查
+- 🚨 企业行政处罚记录核查
 
 ## 环境要求
 
@@ -113,6 +116,22 @@ python server/mcp_server.py streamable-http
 
 
 ## 可用工具
+
+本服务共提供 **11 个工具**：
+
+| 序号 | 工具英文名 | 工具中文名 | 核心说明 |
+| ---: | --- | --- | --- |
+| 1 | `customs_bigdata_fuzzy_search` | 关键词查询企业 | 按企业名称、人名、品牌、产品、岗位等关键词模糊查询相关企业列表 |
+| 2 | `customs_bigdata_export_trends` | 企业外贸出口趋势 | 企业的身份标识信息（如企业名称、注册号、统一社会信用代码等）查询该企业的外贸出口趋势，包括每年… |
+| 3 | `customs_bigdata_export_product_trends` | 企业外贸商品发展趋势 | 查询并分析企业外贸商品的发展趋势，提供企业在不同年份的出口商品订单量及海关HS编码分布信息 |
+| 4 | `customs_bigdata_export_recruitment_profile` | 企业外贸招聘概况 | 根据输入的企业标识信息（如企业名称或统一社会信用代码）和主体类型枚举，获取企业在过去三个月内的外贸… |
+| 5 | `customs_bigdata_export_order_regions` | 企业外贸订单地区 | 根据提供的企业标识信息（如企业名称、注册号等）查询该企业外贸订单的地理分布情况，输出包括订单地区列… |
+| 6 | `customs_bigdata_overseas_certifications` | 企业海外认证 | 企业的名称、注册编号、统一社会信用代码或企业ID查询企业的海外认证信息，包括认证类别、证书编号… |
+| 7 | `customs_bigdata_import_trends` | 企业外贸进口趋势分析 | 查询企业外贸进口趋势 |
+| 8 | `customs_bigdata_overseas_buyer_search` | 海外采购商搜索 | 按国家、商品名称或 HS 编码检索海外采购商名单 |
+| 9 | `customs_bigdata_enterprise_invest_info` | 对外投资 | 查询企业控股及参股子公司清单、持股比例、认缴金额与经营状态 |
+| 10 | `customs_bigdata_business_anomalies` | 经营异常 | 查询企业被列入及移出经营异常名录的原因、日期与作出决定机关 |
+| 11 | `customs_bigdata_penalties` | 行政处罚 | 查询企业受到的监管行政处罚事由、处罚结果、决定机关与日期 |
 
 ### 1. customs_bigdata_fuzzy_search
 **功能**: 企业关键词模糊查询
@@ -249,6 +268,44 @@ python server/mcp_server.py streamable-http
 **返回值**:
 - `total`: 总数
 - `resultList`: 海外采购商名单列表
+
+### 9. customs_bigdata_enterprise_invest_info
+**功能**: 对外投资
+
+查询企业对外投资信息，返回被投资企业名称、统一社会信用代码、持股比例、认缴出资额、法定代表人与经营状态，用于集团子公司归集与关联排查。
+
+**参数**:
+- `keyword` (必需): 企业全称
+
+**返回值**:
+- `total`: 对外投资企业总数
+- `resultList`: 对外投资列表（含被投资企业名称、持股比例、认缴金额、成立日期与经营状态等）
+
+### 10. customs_bigdata_business_anomalies
+**功能**: 经营异常
+
+查询企业被列入经营异常名录的历史与当前记录，返回列入原因、列入日期、移出原因、移出日期及决定机关，用于排查经营存续与地址失联风险。
+
+**参数**:
+- `matchKeyword` (必需): 企业名称/注册号/统一社会信用代码/企业id，如果没有企业全称则先调取fuzzy_search接口获取企业全称。
+- `keywordType` (可选): 主体类型枚举（name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码)
+
+**返回值**:
+- `total`: 经营异常记录总数
+- `resultList`: 经营异常明细（含列入原因、列入日期、移出原因、移出日期及决定机关等）
+
+### 11. customs_bigdata_penalties
+**功能**: 行政处罚
+
+查询企业受到的行政处罚记录，包含处罚决定书文号、违法事实、处罚结果、决定机关及处罚日期，用于合规与经营风险核验。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id，如果没有企业全称则先调取fuzzy_search接口获取企业全称。
+- `keywordType` (可选): 主体类型 - 主体类型枚举（name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码）
+
+**返回值**:
+- `total`: 行政处罚记录总数
+- `resultList`: 行政处罚明细列表（含违法行为类型、处罚内容、决定机关、决定文书号与处罚日期等）
 
 ## 使用场景
 
